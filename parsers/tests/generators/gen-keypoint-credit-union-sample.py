@@ -13,7 +13,12 @@ KeyPoint named only by its web address, the trust's address block run into
 the lines of an IMPORTANT MESSAGES block beside it, a checking account fed
 by transfers from a money market savings account that is paid interest, that
 account's column header carried on to the next page with no rows under it
-before its dividend lines, and a savings account with no activity."""
+before its dividend lines, and a savings account with no activity.
+
+A fourth has a service charge refunded, in the layout of a third scrambled
+sample: the refund is a deposit on the checking account, its Service Charges
+figure is printed below zero, and its Withdrawals figure is the account's
+withdrawals less that figure, so the summary still adds up."""
 
 from pathlib import Path
 
@@ -23,6 +28,7 @@ LINE_H = 13
 OUT = Path(__file__).resolve().parent.parent / "fixtures" / "keypoint-credit-union-synthetic-sample.pdf"
 RUN_TOGETHER_OUT = Path(__file__).resolve().parent.parent / "fixtures" / "keypoint-credit-union-run-together-synthetic-sample.pdf"
 TRUST_OUT = Path(__file__).resolve().parent.parent / "fixtures" / "keypoint-credit-union-trust-synthetic-sample.pdf"
+FEE_REFUND_OUT = Path(__file__).resolve().parent.parent / "fixtures" / "keypoint-credit-union-fee-refund-synthetic-sample.pdf"
 
 SUMMARY_LABELS = [
     "Beginning Dividend Service Ending",
@@ -220,3 +226,59 @@ trust_pages = [
 
 TRUST_OUT.write_bytes(build_pdf(trust_pages))
 print(TRUST_OUT)
+
+# Withdrawals $842.40 is the account's withdrawals ($812.40) less its Service
+# Charges, $-30.00: the refunded charge is counted in Deposits, and again
+# below zero in Service Charges, which Withdrawals makes up for.
+fee_refund_pages = [
+    [
+        "1 of 2",
+        "Statement of Account",
+        "PAT EXAMPLE",
+        "100 SAMPLE STREET",
+        "SAMPLE CITY CA 95000",
+        "Start Date: 06/01/2026",
+        "End Date: 06/30/2026",
+        "Questions? Visit any KeyPoint branch or call (800) 555-0100.",
+        "FREE CHECKING Account No. 12345678",
+        *SUMMARY_LABELS,
+        "$400.00 $1,730.00 $0.00 $842.40 $-30.00 $1,317.60",
+        COLUMNS,
+        "06/01 Beginning Balance 400.00",
+        "06/01 Overdraft Fee Refund 30.00 430.00",
+        "06/05 ACH Deposit SAMPLE EMPLOYER PAYROLL 1,200.00 1,630.00",
+        "06/10 Check 3001 450.00 1,180.00",
+        "06/12 Deposit Transfer From *0001; REF # 2000001 500.00 1,680.00",
+        "06/18 POS Purchase SAMPLE PHARMACY 62.40 1,617.60",
+        "06/25 Check 3002 300.00 1,317.60",
+        "Summary of Overdraft and Returned Item Fees",
+        "Total For This Period Total Year-To-Date",
+        "Total Overdraft Fees $0.00 $30.00",
+        "Total Returned Item Fees $0.00 $0.00",
+        "CHECKS CLEARED",
+        "Check# Date Amount Check# Date Amount",
+        "3001 06/10 450.00 3002 06/25 300.00",
+        "REGULAR SAVINGS Account No. 12340001",
+        "Dividend Rate 0.250% Dividend Paid YTD: $2.10",
+        *SUMMARY_LABELS,
+        "$2,000.00 $0.00 $0.42 $500.00 $0.00 $1,500.42",
+        COLUMNS,
+        "06/01 Beginning Balance 2,000.00",
+    ],
+    [
+        "06/01/2026",
+        "06/30/2026",
+        "2 of 2",
+        COLUMNS,
+        "06/12 Withdrawal Transfer To *5678; REF # 2000001 500.00 1,500.00",
+        "06/30 Credit Interest 0.42 1,500.42",
+        "The amount of Dividend earned between 06-01-2026 and 06-30-2026 is $0.42.",
+        "The average daily balance during this period was $1,783.34.",
+        "The minimum balance during this period was $1,500.00.",
+        "The Annual Percentage Yield Earned for this account is 0.25%.",
+        "Federally insured by NCUA",
+    ],
+]
+
+FEE_REFUND_OUT.write_bytes(build_pdf(fee_refund_pages))
+print(FEE_REFUND_OUT)

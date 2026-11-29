@@ -24,12 +24,12 @@ money and is not a row; one that moves it is reported as not read.
 
 The statement's own arithmetic is reported as checks (CONTRACT.md,
 "Checks"), per account: its deposits against Deposits plus Dividend Paid,
-its withdrawals against Withdrawals plus Service Charges, Beginning Balance
-plus every row against Ending Balance, and every dated line that was not
-read, a row dated outside the statement's period among them. An account
-this parser doesn't read (a loan, a card, one whose heading did not read)
-has its dated lines reported as not read, so the rest of the statement
-still imports.
+its withdrawals against Withdrawals plus Service Charges (below zero when a
+charge was refunded), Beginning Balance plus every row against Ending
+Balance, and every dated line that was not read, a row dated outside the
+statement's period among them. An account this parser doesn't read (a
+loan, a card, one whose heading did not read) has its dated lines reported
+as not read, so the rest of the statement still imports.
 
 An account's type is read from its name ("CHECKING", "SAVINGS", "MONEY
 MARKET", a share draft); a name that says none of these is passed on as
@@ -55,7 +55,7 @@ import parser_common
 from institutions import common
 
 SUPPORT_TIER = parser_common.SUPPORT_TIER_VERIFIED
-PARSER_REVISION = 2
+PARSER_REVISION = 4
 
 INSTITUTION = "KeyPoint Credit Union"
 # KeyPoint's web address, which can be all a statement prints of its name.
@@ -294,13 +294,20 @@ def parse(pages_text: list[str], pdf_path: str, vision: dict | None = None) -> d
             transactions.append({"date": line["date"], "description": line["description"], "amount": round(amount, 2),
                                  "balance": line["balance"], "account": number, "accountType": account_type})
         indices = list(range(first, len(transactions)))
-        label = f"{account.name} Account No. {number}".strip()
+        # Named by its number's last four, never its title, which can be the
+        # holder's own words: a label is kept with the source and shown
+        # wherever its check is.
+        label = f"Account No. {number}"
         checks.append({"kind": "sum", "label": f"{label}: deposits and dividends", "table": "cash_transactions",
                        "rows": [i for i in indices if transactions[i]["amount"] > 0],
                        "expected": round(deposits + dividends, 2)})
+        # A refunded charge is a deposit, and Service Charges is printed below
+        # zero for it, with Withdrawals the withdrawals less that figure. So
+        # Service Charges keeps its sign: until 28 Nov 2026 it was added as a
+        # charge whatever its sign, which counted a refund twice.
         checks.append({"kind": "sum", "label": f"{label}: withdrawals and service charges", "table": "cash_transactions",
                        "rows": [i for i in indices if transactions[i]["amount"] < 0],
-                       "expected": round(-(abs(withdrawals) + abs(charges)), 2)})
+                       "expected": round(-(abs(withdrawals) + charges), 2)})
         checks.append({"kind": "balance", "label": label, "table": "cash_transactions", "rows": indices,
                        "opening": round(beginning, 2), "closing": round(ending, 2)})
 

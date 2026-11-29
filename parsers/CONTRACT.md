@@ -593,7 +593,13 @@ and closing balance, a running balance down the rows. **Report them as
 parser) and `rows` index its rows. Every figure is in the output's own sign
 convention (below): whatever a credit-card parser negates, it negates in
 its checks too. `label` is the statement's own name for the section;
-it is shown to the user on their own machine and never leaves it.
+it is shown to the user on their own machine and never leaves it. Where
+OrbySystems says which check failed, in the description a request starts
+from, it gives the check's kind and its label's shape, every letter as `a`
+or `A` and every digit as `9`; a report gives the kind, never the label.
+So name a check by its section, or by a row's place in it
+(`"INCOME, row 3"`), never by a row's words, date or amount: even a shape
+gives their length.
 
 The dispatcher evaluates the checks against the rows (`scripts/statement_checks.py`)
 and prints `checkResults`. When every check holds, the import is clean,

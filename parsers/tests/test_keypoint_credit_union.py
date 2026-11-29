@@ -1,14 +1,16 @@
 """KeyPoint Credit Union statement of account (keypoint_credit_union).
 
-The demo statement, a copy with its labels' words run together, and a
-trust's statement that names KeyPoint only by its web address are generated
-from invented data by
+The demo statement, a copy with its labels' words run together, a trust's
+statement that names KeyPoint only by its web address, and a statement with
+a service charge refunded are generated from invented data by
 tests/generators/gen-keypoint-credit-union-sample.py. The page texts in the
 unit tests below are its pages, changed: their shapes follow the
 statement's layout, their names and figures come from no statement.
 """
 
 from __future__ import annotations
+
+import re
 
 import pytest
 
@@ -19,6 +21,7 @@ from institutions import keypoint_credit_union
 DEMO = "keypoint-credit-union-synthetic-sample.pdf"
 RUN_TOGETHER = "keypoint-credit-union-run-together-synthetic-sample.pdf"
 TRUST = "keypoint-credit-union-trust-synthetic-sample.pdf"
+FEE_REFUND = "keypoint-credit-union-fee-refund-synthetic-sample.pdf"
 
 
 def _parse(pages: list[str]):
@@ -84,7 +87,38 @@ def test_a_statement_that_names_keypoint_only_by_its_web_address(run_statement, 
     }
     results = stmt.raw["checkResults"]
     assert len(results) == 9 and all(r["ok"] for r in results), [r for r in results if not r["ok"]]
-    assert sum("REGULAR SAVINGS Account No. 0003" in r["label"] for r in results) == 3
+    assert sum("Account No. 0003" in r["label"] for r in results) == 3
+
+
+# A check's label names its account by the last four digits of its number,
+# never by its title, which can be the holder's own words: a label is kept
+# with the source and shown wherever the check is (CONTRACT.md, "Checks").
+@pytest.mark.parametrize("fixture", [DEMO, RUN_TOGETHER, TRUST, FEE_REFUND])
+def test_a_checks_label_names_its_account_by_number_alone(run_statement, fixture):
+    stmt = run_statement(fixture, "--expected-parser", "keypoint_credit_union.py")
+    labels = {r["label"] for r in stmt.raw["checkResults"]}
+    assert labels and all(re.fullmatch(r"Account No\. \d{4}(: [a-z ]+)?|Statement", label) for label in labels), labels
+
+
+# A refunded service charge, in the layout of a third scrambled sample: the
+# refund is a deposit, Service Charges is printed below zero, and Withdrawals
+# is the account's withdrawals less that figure. So the withdrawals add up to
+# Withdrawals plus Service Charges as printed; until 28 Nov 2026 the charges
+# were added whatever their sign, and the refund counted twice.
+def test_a_refunded_service_charge_is_taken_off_the_withdrawals(run_statement):
+    stmt = run_statement(FEE_REFUND, "--expected-parser", "keypoint_credit_union.py")
+    assert (stmt.institution, stmt.statement_date) == ("KeyPoint Credit Union", "2026-06-30")
+    by_account: dict[tuple[str, str], list[float]] = {}
+    for t in stmt.transactions:
+        by_account.setdefault((t["account"], t["accountType"]), []).append(t["amount"])
+    assert by_account == {
+        ("5678", "Checking"): [30.0, 1200.0, -450.0, 500.0, -62.4, -300.0],
+        ("0001", "Savings"): [-500.0, 0.42],
+    }
+    results = stmt.raw["checkResults"]
+    assert len(results) == 6 and all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    withdrawals = next(r for r in results if r["label"] == "Account No. 5678: withdrawals and service charges")
+    assert withdrawals["expected"] == -812.4
 
 
 # KeyPoint's web address names it as its name does, never without the
@@ -161,9 +195,9 @@ def test_a_balance_line_that_moves_the_balance_is_reported_not_read(dump_pages):
     pages = [page.replace("12/20 Check 1002 700.00 1,753.70", "12/20 Check 1002 1,753.70") for page in dump_pages(DEMO)]
     out, results = _parse(pages)
     assert _unread(out) == ["12/20 Check 1002 1,753.70"]
-    assert ("balance", "FREE CHECKING Account No. 5678") in _failed(results)
+    assert ("balance", "Account No. 5678") in _failed(results)
     assert [t["amount"] for t in out["transactions"] if t["description"] == "Monthly Service Charge"] == [-5.0]
-    assert ("sum", "FREE CHECKING Account No. 5678: deposits and dividends") not in _failed(results)
+    assert ("sum", "Account No. 5678: deposits and dividends") not in _failed(results)
 
 
 # An account whose heading did not read has its lines reported, never joined
@@ -182,7 +216,7 @@ def test_a_row_whose_date_runs_into_its_text_is_reported_not_read(dump_pages):
     pages = [page.replace("12/02 Check 1001", "12/02Check 1001") for page in dump_pages(DEMO)]
     out, results = _parse(pages)
     assert _unread(out) == ["12/02Check 1001 150.00 1,050.00"]
-    assert ("balance", "FREE CHECKING Account No. 5678") in _failed(results)
+    assert ("balance", "Account No. 5678") in _failed(results)
 
 
 # A row dated outside the statement's period is reported, not moved into
@@ -191,7 +225,7 @@ def test_a_row_dated_outside_the_period_is_reported_not_read(dump_pages):
     pages = [page.replace("12/15 POS Purchase", "11/15 POS Purchase") for page in dump_pages(DEMO)]
     out, results = _parse(pages)
     assert _unread(out) == ["11/15 POS Purchase SAMPLE GROCERY 96.30 2,453.70"]
-    assert ("balance", "FREE CHECKING Account No. 5678") in _failed(results)
+    assert ("balance", "Account No. 5678") in _failed(results)
     # The row after it goes on from its balance.
     assert [t["amount"] for t in out["transactions"] if t["description"] == "Check 1002"] == [-700.0]
 
