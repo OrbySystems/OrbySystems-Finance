@@ -123,6 +123,7 @@ class TestEvaluate:
         check["closing"] = -120.0
         r = one(sc.evaluate([check], self.tables))
         assert not r["ok"] and r["parsed"] == -80.0 and r["expected"] == -120.0
+        assert r["opening"] == -100.0  # the printed opening, shown beside the closing
 
     def test_a_running_balance_breaks_where_a_row_has_its_sign_reversed(self):
         tables = {"cash_transactions": rows(-10.0, 5.0, -2.0, balances=[90.0, 85.0, 83.0])}

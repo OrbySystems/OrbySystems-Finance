@@ -218,8 +218,9 @@ def _explain(gap: float, amounts: list[float], indices: list[int], unread: list[
 def evaluate(checks: list[dict], tables: dict, statement_date: str = "") -> list[dict]:
     """One result per check: whether it holds and, when it does not, what
     explains it. parsed and expected are the two sides of the comparison
-    (or, for a running check, the first row where the chain breaks); they
-    stay on this machine - diagnostic_summary() leaves them out."""
+    (or, for a running check, the first row where the chain breaks); a
+    balance check also gives its printed opening. They stay on this
+    machine - diagnostic_summary() leaves them out."""
     # Every not-read line, read generically, so a gap can be matched to it.
     unread: list[dict] = []
     for ci, c in enumerate(checks):
@@ -268,8 +269,13 @@ def evaluate(checks: list[dict], tables: dict, statement_date: str = "") -> list
             ok = _close(parsed, expected, len(amounts))
             explanation = ({"kind": "none", "rows": [], "lines": []} if ok or field != "amount"
                            else _explain(expected - parsed, amounts, list(c["rows"]), unread))
-            results.append({**base, "ok": ok, "rowCount": len(rows), "parsed": parsed, "expected": expected,
-                            "explanation": explanation})
+            result = {**base, "ok": ok, "rowCount": len(rows), "parsed": parsed, "expected": expected,
+                      "explanation": explanation}
+            if c["kind"] == "balance":
+                # The printed opening, beside the printed closing (expected),
+                # so the statement's own balances can be shown as read.
+                result["opening"] = round(c["opening"], 2)
+            results.append(result)
             continue
         # running
         prev, ok, parsed, expected, bad = c.get("opening"), True, None, None, []

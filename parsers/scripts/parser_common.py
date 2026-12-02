@@ -1825,6 +1825,61 @@ def _check_transaction_rules(row: dict, module_name: str, table_name: str, i: in
                 f"the type, or subtype In/Out on a transfer or corporate action, says which way it went.", strict)
 
 
+_TAX_LOT_KEYS = {"acquired_date", "quantity", "cost_basis"}
+
+
+def tax_lots_json(lots: list[dict]) -> str:
+    """A holding's tax_lots_json (CONTRACT.md, "Tax lots"): the lots a
+    statement prints for the position, each {"acquired_date": "YYYY-MM-DD",
+    "quantity": n, "cost_basis": n}, cost_basis left out when the
+    statement prints none."""
+    return json.dumps(lots, separators=(",", ":"))
+
+
+def _check_tax_lots(row: dict, statement_date: str, where: str) -> None:
+    """tax_lots_json must be the position: dated lots, none after the
+    statement, whose quantities add up to the holding's and whose costs,
+    when every lot has one, add up to its cost basis. OrbySystems dates the
+    position's first lots from them, so a lot misread here would put a
+    wrong acquisition date on a tax lot."""
+    text = row.get("tax_lots_json")
+    if text is None:
+        return
+    try:
+        lots = json.loads(text) if isinstance(text, str) else None
+    except ValueError:
+        lots = None
+    if not isinstance(lots, list) or not all(isinstance(lot, dict) for lot in lots):
+        raise ValueError(f"{where}['tax_lots_json'] must be a JSON list of lots; see parser_common.tax_lots_json")
+    if not lots:
+        raise ValueError(f"{where}['tax_lots_json'] must have at least one lot, or be left out")
+    for n, lot in enumerate(lots):
+        extra = set(lot) - _TAX_LOT_KEYS
+        if extra:
+            raise ValueError(f"{where}['tax_lots_json'][{n}] has unexpected key(s): {sorted(extra)}")
+        date = lot.get("acquired_date")
+        if not isinstance(date, str) or not _DATE_RE.match(date):
+            raise ValueError(f"{where}['tax_lots_json'][{n}]['acquired_date'] must be YYYY-MM-DD, got {date!r}")
+        if statement_date and date > statement_date:
+            raise ValueError(f"{where}['tax_lots_json'][{n}]['acquired_date'] {date} is after the statement's "
+                             f"date {statement_date}")
+        quantity = lot.get("quantity")
+        if isinstance(quantity, bool) or not isinstance(quantity, (int, float)) or quantity <= 0:
+            raise ValueError(f"{where}['tax_lots_json'][{n}]['quantity'] must be a number above zero")
+        if "cost_basis" in lot:
+            cost = lot["cost_basis"]
+            if isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
+                raise ValueError(f"{where}['tax_lots_json'][{n}]['cost_basis'] must be a number, not below zero")
+    quantity = row.get("quantity")
+    if isinstance(quantity, (int, float)) and abs(sum(lot["quantity"] for lot in lots) - quantity) > 0.001:
+        raise ValueError(f"{where}['tax_lots_json']: the lots' quantities do not add up to the holding's {quantity}")
+    cost = row.get("cost_basis_total")
+    if isinstance(cost, (int, float)) and all("cost_basis" in lot for lot in lots):
+        if abs(sum(lot["cost_basis"] for lot in lots) - cost) > 0.01 * len(lots):
+            raise ValueError(f"{where}['tax_lots_json']: the lots' costs do not add up to the holding's "
+                             f"cost basis {cost}")
+
+
 def validate_multi_table_parse_result(result: dict, module_name: str) -> None:
     """The KIND_BROKERAGE sibling of validate_parse_result: raises
     ValueError with a specific, plugin-author-facing message if result
@@ -1902,6 +1957,8 @@ def validate_multi_table_parse_result(result: dict, module_name: str) -> None:
                 _check_transaction_rules(row, module_name, table_name, i)
             if table_name == "cash_transactions":
                 _check_currency_code(row, f"{module_name}.parse(): tables[{table_name!r}][{i}]")
+            if table_name == "brokerage_holdings":
+                _check_tax_lots(row, result["statementDate"], f"{module_name}.parse(): tables[{table_name!r}][{i}]")
             if table_name == "retail_items":
                 line_type = row["line_type"]
                 if line_type not in RETAIL_LINE_TYPES:

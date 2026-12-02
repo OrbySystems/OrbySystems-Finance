@@ -214,6 +214,19 @@ below). `tables` keys must be a subset of:
   `vested_quantity`, `vested_value`, `position_type`,
   `market_identifier_code`, `sector`, `industry`, `is_cash_equivalent`,
   `tax_lots_json`, `provider_account_id`, `institution`, `account_name`.
+
+  **Tax lots.** `tax_lots_json` is the lots the statement prints for the
+  position, as a JSON list written by `parser_common.tax_lots_json`: each
+  lot `{"acquired_date": "YYYY-MM-DD", "quantity": n, "cost_basis": n}`,
+  the trade date the statement prints, the lot's shares (a bond's face
+  value), and its cost (the adjusted cost, when the statement prints
+  one), left out when it prints none. The lots are the position: their
+  quantities add up to `quantity`, their costs to `cost_basis_total`
+  when every lot has one, and none is dated after `statementDate`;
+  `parse()` rejects any that do not. OrbySystems dates a position's
+  first lots from them instead of estimating a date. Leave the field out
+  for a position whose lots the statement does not print, or prints
+  without their dates; never invent a lot to make them add up.
 - **`account_values`** — one row per account on the statement: its value
   at the start of the statement's period, as printed ("Beginning Value",
   "Beginning Market Value", "Beginning Balance"). Required: `account`,
