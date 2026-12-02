@@ -204,7 +204,7 @@ def test_an_account_value_is_the_statements_printed_opening_value():
     # A margin account can open below zero.
     parser_common.validate_multi_table_parse_result(_account_values(opening_value=-250.0), "m")
     parser_common.validate_multi_table_parse_result(
-        _account_values(institution="Other Broker", provider_account_id="XXXX-1234"), "m")
+        _account_values(institution="Other Broker", provider_account_id="acct-a"), "m")
     # A statement with no date of its own has nothing to hold period_start to.
     parser_common.validate_multi_table_parse_result(
         _account_values(statement_date="", period_start="2030-01-01"), "m")
@@ -236,11 +236,11 @@ def test_accounts_ending_alike_each_give_a_row_but_one_account_gives_one():
     twice["tables"]["account_values"].append(dict(twice["tables"]["account_values"][0], opening_value=5.0))
     with pytest.raises(ValueError, match="more than once"):
         parser_common.validate_multi_table_parse_result(twice, "m")
-    # A parser that masks the number tells two accounts ending alike apart
-    # by provider_account_id: two rows, not a repeat.
-    masked = _account_values(account="1234", provider_account_id="111-22221234")
+    # A provider's feed tells two accounts ending alike apart by its own
+    # IDs for them: two rows, not a repeat.
+    masked = _account_values(account="1234", provider_account_id="acct-a")
     masked["tables"]["account_values"].append(
-        dict(masked["tables"]["account_values"][0], provider_account_id="999-00001234", opening_value=5.0))
+        dict(masked["tables"]["account_values"][0], provider_account_id="acct-b", opening_value=5.0))
     parser_common.validate_multi_table_parse_result(masked, "m")
     # A row naming the statement's own institution is the same account as one naming none.
     named = _account_values()
@@ -248,3 +248,44 @@ def test_accounts_ending_alike_each_give_a_row_but_one_account_gives_one():
         dict(named["tables"]["account_values"][0], institution="Sample Broker"))
     with pytest.raises(ValueError, match="more than once"):
         parser_common.validate_multi_table_parse_result(named, "m")
+
+
+def _account_aliases(**row):
+    base = {"account": "6260", "alias": "1336"}
+    base.update(row)
+    return {"institution": "Sample Broker", "statementDate": "2026-03-31",
+            "tables": {"account_aliases": [base]}}
+
+
+def test_an_account_alias_is_another_ending_never_a_number():
+    import pytest
+
+    parser_common.validate_multi_table_parse_result(_account_aliases(), "m")
+    parser_common.validate_multi_table_parse_result(_account_aliases(institution="Other Broker"), "m")
+    for bad, says in ((_account_aliases(alias="129-551336"), "four digits"),
+                      (_account_aliases(alias="13366"), "four digits"),
+                      (_account_aliases(alias="X336"), "four digits"),
+                      (_account_aliases(alias=1336), "four digits"),
+                      (_account_aliases(alias="6260"), "its own account"),
+                      (_account_aliases(account="129-551336-260"), "four digits"),
+                      (_account_aliases(accountType="Brokerage"), "unexpected key")):
+        with pytest.raises(ValueError, match=says):
+            parser_common.validate_multi_table_parse_result(bad, "m")
+
+
+def test_an_alias_names_one_account():
+    import pytest
+
+    shared = _account_aliases()
+    shared["tables"]["account_aliases"].append({"account": "2050", "alias": "1336"})
+    repeated = _account_aliases()
+    repeated["tables"]["account_aliases"].append({"account": "6260", "alias": "1336"})
+    another = _account_aliases()
+    another["tables"]["account_aliases"].append({"account": "1336", "alias": "4471"})
+    for bad in (shared, repeated, another):
+        with pytest.raises(ValueError, match="more than one account|more than once"):
+            parser_common.validate_multi_table_parse_result(bad, "m")
+    # One account may go by two other endings.
+    two = _account_aliases()
+    two["tables"]["account_aliases"].append({"account": "6260", "alias": "4471"})
+    parser_common.validate_multi_table_parse_result(two, "m")

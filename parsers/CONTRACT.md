@@ -150,7 +150,7 @@ Each `transactions[]` entry — **exactly**:
 | `accountType` | `str` | e.g. `Checking` / `Savings` / `Credit Card`, or `""` |
 | `reference` | `str` | optional — the issuer's own reference number |
 | `institution` | `str` | optional — only if it differs from the statement's primary |
-| `provider_account_id` | `str` | optional — fullest account identifier disclosed |
+| `provider_account_id` | `str` | optional — an account-data provider's own ID for the account (an aggregator's `account_id`), never an account number; a statement parser leaves it out (see "Account numbers") |
 | `currency_code` | `str` | optional — ISO 4217 code of the account's currency (`"EUR"`); leave it out for US dollars |
 | `account_name` | `str` | optional — the account's own name in a file that gives no number for it (an app's export: `"Chase Freedom"`); see "Records" |
 
@@ -244,14 +244,32 @@ below). `tables` keys must be a subset of:
   their own row; OrbySystems keeps accounts by their last four digits, so
   it adds the two together, as it does their holdings. The same account
   twice is refused: it is one figure read twice. A row names its account
-  by `account` and, when it has one, `provider_account_id`, so a parser
-  that masks the number gives two accounts ending alike their
-  `provider_account_id`, or leaves both rows out.
+  by `account` and, from a provider's feed, `provider_account_id`; a
+  statement parser has nothing else to tell two accounts ending alike
+  apart, so it adds their values into one row, or leaves both out.
 
   **Emit it only for apps that accept it.** `account_values` is accepted
   from the first release after v1.1.6. An older app rejects the unknown
   table and fails the whole statement, so a parser delivered to, or
   dropped in by, a user on an older release must leave it out.
+- **`account_aliases`** — one row per other ending an account on the
+  statement was filed under. Required: `account` (the account as the
+  statement's rows name it) and `alias` (the other ending), each three or
+  four digits, never more, and never the same. Optional: `institution`.
+  An alias is the ending an earlier revision of the parser filed the
+  account under, where the parser now files it under another: the one the
+  institution's own site names it by (Morgan Stanley's site names
+  `123-456789-012` by `6789`, which its rows now carry, where revisions
+  before filed it by the whole number's `9012`). Importing the statement
+  moves the rows the project has under the alias to `account`, and what
+  the user set on the account with them, so the account stays one; the
+  number itself is never needed. OrbySystems also checks a downloaded
+  statement against the row that named it by either. An alias names one
+  account's old rows: an ending two accounts of the statement share, one
+  another account is filed under, or one of two accounts now filed under
+  one ending is left out, and a row is given once. Accepted from the first
+  release after v1.1.7, with the same rule as `account_values` for an
+  older app.
 
 Any of these tables may be omitted or empty.
 
@@ -633,6 +651,15 @@ as before: the import fails with a diagnostic, and nothing is imported.
 
 The dispatcher also prints `parser` (`id`, `tier`, `bundled`): which
 parser read the statement and its support tier.
+
+## Account numbers
+
+**A parser never outputs an account number.** `account` is its last three
+or four digits; another ending it is known by goes in `account_aliases`.
+`provider_account_id` is not for the number either: it is an account-data
+provider's own opaque ID for the account (an aggregator's `account_id`),
+which a statement does not print, so a statement parser leaves it out.
+OrbySystems stores it as given, whatever its length.
 
 ## Amount sign convention
 

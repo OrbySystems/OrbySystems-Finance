@@ -203,10 +203,9 @@ _REQUIRED_RESULT_KEYS = _RESULT_KEYS - {"needsVisionOcr", "checks", "accountOwne
 # statement/export types; institution is optional - set only when a
 # transaction's institution differs from the statement's primary one
 # (e.g. a combined multi-institution export); provider_account_id is
-# optional - the fullest account identifier the source disclosed, for
-# telling accounts apart when the trailing digits in "account" are not
-# enough (several accounts at one institution can share them, and a
-# redacted statement may leave none at all); currency_code is optional -
+# optional - an account-data provider's own opaque ID for the account (an
+# aggregator's account_id), never an account number, so a statement parser
+# leaves it out (CONTRACT.md, "Account numbers"); currency_code is optional -
 # the ISO 4217 code of the account's currency ("EUR"), left out for US
 # dollars, which is what a row without one is; account_name is optional -
 # the account's own name in a file that gives no number for it (an app's
@@ -1270,6 +1269,16 @@ _ACCOUNT_VALUE_REQUIRED_KEYS = {"account", "accountType", "period_start", "openi
 _ACCOUNT_VALUE_OPTIONAL_KEYS = {"institution", "provider_account_id"}
 _ACCOUNT_VALUE_KEYS = _ACCOUNT_VALUE_REQUIRED_KEYS | _ACCOUNT_VALUE_OPTIONAL_KEYS
 
+# Another ending an account on the statement was filed under, one row per
+# ending, in the account_aliases table: account is the account as the
+# statement's rows name it, alias the ending an earlier revision of the
+# parser filed it under, whose rows an import moves to account. Both are an
+# ending of three or four digits, never more, so an alias never carries the
+# number itself (CONTRACT.md).
+_ACCOUNT_ALIAS_REQUIRED_KEYS = {"account", "alias"}
+_ACCOUNT_ALIAS_KEYS = _ACCOUNT_ALIAS_REQUIRED_KEYS | {"institution"}
+_ACCOUNT_ENDING_RE = re.compile(r"^\d{3,4}$")
+
 # Per-table (required keys, all allowed keys, numeric keys, nullable
 # numeric keys) - cash_transactions reuses the exact same schema
 # bank_statement.py's own KIND_BANK parsers use for a "transactions"
@@ -1294,6 +1303,7 @@ _TABLE_SCHEMAS = {
     ),
     "retail_returns": (_RETAIL_RETURN_REQUIRED_KEYS, _RETAIL_RETURN_KEYS, {"amount"}, {"amount"}),
     "account_values": (_ACCOUNT_VALUE_REQUIRED_KEYS, _ACCOUNT_VALUE_KEYS, {"opening_value"}, set()),
+    "account_aliases": (_ACCOUNT_ALIAS_REQUIRED_KEYS, _ACCOUNT_ALIAS_KEYS, set(), set()),
 }
 _STRING_ROW_KEYS = {
     "order_id", "charge_group", "payment_method", "item_id", "retailer_category",
@@ -1912,6 +1922,7 @@ def validate_multi_table_parse_result(result: dict, module_name: str) -> None:
     if extra_tables:
         raise ValueError(f"{module_name}.parse(): unrecognized table name(s) in 'tables': {sorted(extra_tables)}")
     opening_accounts: set[tuple[str, str]] = set()
+    alias_rows: set[tuple[str, str]] = set()
     for table_name, rows in tables.items():
         required_keys, all_keys, numeric_keys, nullable_numeric_keys = _TABLE_SCHEMAS[table_name]
         if not isinstance(rows, list):
@@ -1983,13 +1994,29 @@ def validate_multi_table_parse_result(result: dict, module_name: str) -> None:
                                      f"{result['statementDate']}")
                 # The same account twice is one figure read twice; two accounts whose
                 # numbers only end alike are two rows, which OrbySystems adds. A row
-                # names its account by account and, if it has one, provider_account_id:
-                # a parser that masks the number tells two such accounts apart there.
+                # names its account by account and, from a provider's feed,
+                # provider_account_id, which can tell two such accounts apart.
                 account_key = (row.get("institution") or result["institution"], row["account"],
                                row.get("provider_account_id") or "")
                 if account_key in opening_accounts:
                     raise ValueError(f"{where}: account {row['account']!r} has its opening value more than once")
                 opening_accounts.add(account_key)
+            if table_name == "account_aliases":
+                where = f"{module_name}.parse(): tables[{table_name!r}][{i}]"
+                for key in ("account", "alias"):
+                    if not isinstance(row[key], str) or not _ACCOUNT_ENDING_RE.match(row[key]):
+                        raise ValueError(f"{where}[{key!r}] must be an ending of three or four digits")
+                if row["alias"] == row["account"]:
+                    raise ValueError(f"{where}['alias'] is its own account's ending")
+                # An alias names one account: never two, nor another
+                # account's own ending.
+                if (row["account"], row["alias"]) in alias_rows:
+                    raise ValueError(f"{where} is given more than once")
+                if any(alias == row["alias"] and account != row["account"] for account, alias in alias_rows) \
+                        or any(account == row["alias"] for account, _ in alias_rows) \
+                        or any(alias == row["account"] for _, alias in alias_rows):
+                    raise ValueError(f"{where}['alias'] {row['alias']!r} would name more than one account")
+                alias_rows.add((row["account"], row["alias"]))
             if table_name == "retail_returns":
                 for key in ("date", "returned_on"):
                     if row.get(key) and not _DATE_RE.match(row[key]):
