@@ -251,7 +251,7 @@ def test_accounts_ending_alike_each_give_a_row_but_one_account_gives_one():
 
 
 def _account_aliases(**row):
-    base = {"account": "6260", "alias": "1336"}
+    base = {"account": "8094", "alias": "5172"}
     base.update(row)
     return {"institution": "Sample Broker", "statementDate": "2026-03-31",
             "tables": {"account_aliases": [base]}}
@@ -262,12 +262,12 @@ def test_an_account_alias_is_another_ending_never_a_number():
 
     parser_common.validate_multi_table_parse_result(_account_aliases(), "m")
     parser_common.validate_multi_table_parse_result(_account_aliases(institution="Other Broker"), "m")
-    for bad, says in ((_account_aliases(alias="129-551336"), "four digits"),
-                      (_account_aliases(alias="13366"), "four digits"),
+    for bad, says in ((_account_aliases(alias="129-555172"), "four digits"),
+                      (_account_aliases(alias="51726"), "four digits"),
                       (_account_aliases(alias="X336"), "four digits"),
-                      (_account_aliases(alias=1336), "four digits"),
-                      (_account_aliases(alias="6260"), "its own account"),
-                      (_account_aliases(account="129-551336-260"), "four digits"),
+                      (_account_aliases(alias=5172), "four digits"),
+                      (_account_aliases(alias="8094"), "its own account"),
+                      (_account_aliases(account="129-555172-260"), "four digits"),
                       (_account_aliases(accountType="Brokerage"), "unexpected key")):
         with pytest.raises(ValueError, match=says):
             parser_common.validate_multi_table_parse_result(bad, "m")
@@ -277,15 +277,15 @@ def test_an_alias_names_one_account():
     import pytest
 
     shared = _account_aliases()
-    shared["tables"]["account_aliases"].append({"account": "2050", "alias": "1336"})
+    shared["tables"]["account_aliases"].append({"account": "2050", "alias": "5172"})
     repeated = _account_aliases()
-    repeated["tables"]["account_aliases"].append({"account": "6260", "alias": "1336"})
+    repeated["tables"]["account_aliases"].append({"account": "8094", "alias": "5172"})
     another = _account_aliases()
-    another["tables"]["account_aliases"].append({"account": "1336", "alias": "4471"})
+    another["tables"]["account_aliases"].append({"account": "5172", "alias": "4471"})
     for bad in (shared, repeated, another):
         with pytest.raises(ValueError, match="more than one account|more than once"):
             parser_common.validate_multi_table_parse_result(bad, "m")
     # One account may go by two other endings.
     two = _account_aliases()
-    two["tables"]["account_aliases"].append({"account": "6260", "alias": "4471"})
+    two["tables"]["account_aliases"].append({"account": "8094", "alias": "4471"})
     parser_common.validate_multi_table_parse_result(two, "m")
