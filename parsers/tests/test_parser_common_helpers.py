@@ -189,6 +189,92 @@ class PageTextTest(unittest.TestCase):
         self.assertEqual(out.strip(), "True")
 
 
+def _embedded_cmap_pdf(path, cmap: bytes, heading: str, body: str) -> None:
+    """A page whose heading is set in a Type0 font with cmap embedded as its
+    encoding (each code and CID a character's code point), and its body in
+    Helvetica: how Ameriprise's statements set their headings."""
+    to_unicode = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+                  b"1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+                  b"1 beginbfrange <0020> <007E> <0020> endbfrange\n"
+                  b"endcmap CMapName currentdict /CMap defineresource pop end end\n")
+    content = (b"BT /F2 18 Tf 72 720 Td <%s> Tj ET\n" % "".join("%04X" % ord(c) for c in heading).encode()
+               + b"BT /F1 10 Tf 72 690 Td (%s) Tj ET\n" % body.encode())
+
+    def stream(data, extra=b""):
+        return b"<< /Length %d %s >>\nstream\n%s\nendstream" % (len(data), extra, data)
+
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>",
+        stream(content),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /Headings-Bold /Encoding 7 0 R"
+        b" /DescendantFonts [8 0 R] /ToUnicode 9 0 R >>",
+        stream(cmap, b"/Type /CMap"),
+        b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Headings-Bold"
+        b" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>"
+        b" /FontDescriptor 10 0 R /DW 600 >>",
+        stream(to_unicode),
+        b"<< /Type /FontDescriptor /FontName /Headings-Bold /Flags 32 /FontBBox [0 -200 1000 900]"
+        b" /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 120 >>",
+    ]
+    out, offsets = bytearray(b"%PDF-1.7\n"), []
+    for n, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (n, obj)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    with open(path, "wb") as f:
+        f.write(bytes(out))
+
+
+class EmbeddedCMapTest(unittest.TestCase):
+    """A font whose encoding is a CMap embedded under a name of its own, or
+    none: pdfminer, which looks CMaps up by name, read none of its text."""
+
+    CMAPS = {
+        "named": b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+                 b"/CMapName /Statement-Headings-H def\n"
+                 b"1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+                 b"2 begincidrange <0020> <0060> 32 <0062> <007E> 98 endcidrange\n"
+                 b"1 begincidchar <0061> 97 endcidchar\n"
+                 b"endcmap CMapName currentdict /CMap defineresource pop end end\n",
+        "identity": b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+                    b"/Identity-H usecmap\n"
+                    b"endcmap CMapName currentdict /CMap defineresource pop end end\n",
+        # Identity, with one code of its own: every other code is still its CID.
+        "identity, one entry": b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+                                b"/Identity-H usecmap\n"
+                                b"1 begincidchar <0059> 89 endcidchar\n"
+                                b"endcmap CMapName currentdict /CMap defineresource pop end end\n",
+    }
+
+    def test_a_heading_in_an_embedded_cmap_font_is_read(self):
+        # Read in a subprocess, as PageTextTest's pages are: a unit test
+        # stubs pdfplumber in this one.
+        import json
+        import subprocess
+        import tempfile
+
+        script = (
+            "import json, sys, pdfplumber, parser_common\n"
+            "with pdfplumber.open(sys.argv[1]) as pdf:\n"
+            "    print(json.dumps(parser_common.page_text(pdf.pages[0]).splitlines()))\n"
+        )
+        scripts = os.path.join(os.path.dirname(__file__), "..", "scripts")
+        for kind, cmap in self.CMAPS.items():
+            with self.subTest(kind), tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "statement.pdf")
+                _embedded_cmap_pdf(path, cmap, "Your Statement", "Beginning balance 1,234.56")
+                out = subprocess.run([sys.executable, "-c", script, path],
+                                     cwd=scripts, capture_output=True, text=True, check=True).stdout
+                self.assertEqual(json.loads(out), ["Your Statement", "Beginning balance 1,234.56"])
+
+
 def _account_values(statement_date="2026-03-31", **row):
     base = {"account": "1234", "accountType": "Brokerage", "period_start": "2026-01-01",
             "opening_value": 100000.0}

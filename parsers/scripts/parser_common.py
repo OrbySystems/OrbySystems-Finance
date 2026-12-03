@@ -53,6 +53,89 @@ import statement_checks
 SPACE_GAP_EM = 0.18
 
 
+# A Type0 font's encoding may be a CMap embedded in the file, under a name
+# of its own or none (Ameriprise sets its headings so). pdfminer looks a
+# CMap up by name only, and for a name it doesn't know decodes the font's
+# text to nothing: every word set in it was missing, without an error. This
+# reads the embedded CMap instead. orby-core's scramble_statement.py
+# (platform/finance/parsers/py) keeps its own copy of this function (it
+# ships alone), and a test holds the two equal.
+def read_embedded_cmaps():
+    import io
+
+    from pdfminer import cmapdb, pdffont
+    from pdfminer.pdftypes import PDFStream, resolve1
+    from pdfminer.utils import choplist
+
+    if getattr(pdffont.PDFCIDFont, "_reads_embedded_cmaps", False):
+        return
+    by_name = pdffont.PDFCIDFont.get_cmap_from_spec
+
+    class EmbeddedCMap(cmapdb.FileCMap):
+        # "/Identity-H usecmap": pdfminer's own use_cmap takes only a CMap
+        # with a table, and Identity has none. Its two-byte codes are then
+        # their own CIDs, except where the stream maps one itself.
+        identity = False
+
+        def use_cmap(self, cmap):
+            if isinstance(cmap, cmapdb.IdentityCMap):
+                self.identity = True
+                self.attrs.setdefault("WMode", cmap.attrs.get("WMode", 0))
+            else:
+                super().use_cmap(cmap)
+
+        def decode(self, code):
+            if not self.identity:
+                return super().decode(code)
+            out = []
+            for i in range(0, len(code) - 1, 2):
+                own = self.code2cid.get(code[i])
+                own = own.get(code[i + 1]) if isinstance(own, dict) else None
+                out.append(own if isinstance(own, int) else code[i] << 8 | code[i + 1])
+            return out
+
+        def add_cid2unichr(self, cid, code):
+            # pdfminer's parser was written for ToUnicode maps: what it
+            # hands here for a cidrange is a code and the CID it stands for.
+            if isinstance(code, bytes) and isinstance(cid, int):
+                self.add_code2cid(code.decode("latin-1"), cid)
+
+    class EmbeddedCMapParser(cmapdb.CMapParser):
+        def do_keyword(self, pos, token):
+            if token is self.KEYWORD_ENDCIDCHAR:
+                # "<code> cid", which pdfminer reads the wrong way round.
+                for code, cid in choplist(2, [obj for _, obj in self.popall()]):
+                    self.cmap.add_cid2unichr(cid, code)
+            elif token in (self.KEYWORD_ENDBFRANGE, self.KEYWORD_ENDBFCHAR):
+                self.popall()  # characters, not CIDs: no part of an encoding
+            else:
+                super().do_keyword(pos, token)
+
+    def get_cmap_from_spec(self, spec, strict):
+        cmap = by_name(self, spec, strict)
+        encoding = resolve1(spec.get("Encoding"))
+        if type(cmap) is not cmapdb.CMap or cmap.code2cid or not isinstance(encoding, PDFStream):
+            return cmap
+        embedded = EmbeddedCMap()
+        try:
+            # What the stream's dictionary says, and then what it says itself.
+            if encoding.get("WMode") is not None:
+                embedded.set_attr("WMode", resolve1(encoding.get("WMode")))
+            base = resolve1(encoding.get("UseCMap"))
+            if base is not None and hasattr(base, "name"):
+                embedded.use_cmap(cmapdb.CMapDB.get_cmap(base.name))
+            EmbeddedCMapParser(embedded, io.BytesIO(encoding.get_data())).run()
+        except Exception:
+            return cmap
+        return embedded if embedded.code2cid or embedded.identity else cmap
+
+    pdffont.PDFCIDFont.get_cmap_from_spec = get_cmap_from_spec
+    pdffont.PDFCIDFont._reads_embedded_cmaps = True
+
+
+read_embedded_cmaps()
+
+
 # A character pdfminer measures as smaller than this, in points, is one
 # whose font's height it couldn't read: Citi's November 2025 statements draw
 # their labels in a font it measures at a quarter of a point. A character's
