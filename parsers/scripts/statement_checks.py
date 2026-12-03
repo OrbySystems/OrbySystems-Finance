@@ -192,13 +192,29 @@ def _close(a: float, b: float, n: int = 1) -> bool:
     return abs(a - b) <= TOLERANCE * max(1, n) + 1e-9
 
 
-def _explain(gap: float, amounts: list[float], indices: list[int], unread: list[dict]) -> dict:
+def _missing_lines(gap: float, n: int, candidates: list[dict]) -> dict | None:
+    for size in range(1, min(3, len(candidates)) + 1):
+        for combo in itertools.combinations(candidates, size):
+            if _close(gap, sum(line["suggested"]["amount"] for line in combo), n + size):
+                return {"kind": "missing-lines", "rows": [], "lines": [line["at"] for line in combo]}
+    return None
+
+
+def _explain(gap: float, amounts: list[float], indices: list[int], unread: list[dict],
+             label: str = "") -> dict:
     """What accounts for gap (printed minus parsed) - see the module
-    docstring's list."""
+    docstring's list. Lines the parser said it did not read in this very
+    section come before a guess about one of its rows: a skipped reversal
+    is as large as the payment it reverses, and blaming that payment, read
+    correctly, would point the user at the wrong row."""
     n = len(amounts)
     total = sum(amounts)
     if n and _close(gap, -2 * total, n):
         return {"kind": "sign", "rows": list(indices), "lines": []}
+    own = [line for line in unread if line.get("suggested") and line["label"] == label]
+    found = _missing_lines(gap, n, own)
+    if found:
+        return found
     for idx, a in zip(indices, amounts):
         if _close(gap, -2 * a, n):
             return {"kind": "row-sign", "rows": [idx], "lines": []}
@@ -206,10 +222,9 @@ def _explain(gap: float, amounts: list[float], indices: list[int], unread: list[
         if _close(gap, -a, n):
             return {"kind": "extra-row", "rows": [idx], "lines": []}
     candidates = [line for line in unread if line.get("suggested")]
-    for size in range(1, min(3, len(candidates)) + 1):
-        for combo in itertools.combinations(candidates, size):
-            if _close(gap, sum(line["suggested"]["amount"] for line in combo), n + size):
-                return {"kind": "missing-lines", "rows": [], "lines": [line["at"] for line in combo]}
+    found = _missing_lines(gap, n, candidates)
+    if found:
+        return found
     if len(candidates) > 3 and _close(gap, sum(line["suggested"]["amount"] for line in candidates), n + len(candidates)):
         return {"kind": "missing-lines", "rows": [], "lines": [line["at"] for line in candidates]}
     return {"kind": "none", "rows": [], "lines": []}
@@ -268,7 +283,7 @@ def evaluate(checks: list[dict], tables: dict, statement_date: str = "") -> list
                 parsed, expected = round(c["opening"] + sum(amounts), 2), round(c["closing"], 2)
             ok = _close(parsed, expected, len(amounts))
             explanation = ({"kind": "none", "rows": [], "lines": []} if ok or field != "amount"
-                           else _explain(expected - parsed, amounts, list(c["rows"]), unread))
+                           else _explain(expected - parsed, amounts, list(c["rows"]), unread, c["label"]))
             result = {**base, "ok": ok, "rowCount": len(rows), "parsed": parsed, "expected": expected,
                       "explanation": explanation}
             if c["kind"] == "balance":

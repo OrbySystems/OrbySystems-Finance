@@ -113,6 +113,20 @@ class TestEvaluate:
         assert not unread["ok"]
         assert unread["lines"][0]["suggested"]["amount"] == -30.0  # the section's sign: money out
 
+    def test_a_line_not_read_comes_before_a_row_of_the_same_size(self):
+        # A reversal the parser skipped (-1.89) closes the gap; so would
+        # leaving out the payment it reverses (+1.89), which was read
+        # correctly. The line the parser named is the explanation.
+        tables = {"brokerage_transactions": [
+            {"date": "2026-01-03", "description": "Interest", "amount": a}
+            for a in (10.0, 1.89, -5.0)]}
+        checks = [{"kind": "sum", "label": "Activity", "table": "brokerage_transactions",
+                   "rows": [0, 1, 2], "expected": 5.0},
+                  {"kind": "unread", "label": "Activity",
+                   "lines": [{"page": 1, "line": 9, "text": "01/06 Interest Adj (1.89)"}]}]
+        result, _ = sc.evaluate(checks, tables, "2026-01-31")
+        assert result["explanation"] == {"kind": "missing-lines", "rows": [], "lines": [{"check": 1, "line": 0}]}
+
     def test_nothing_explains_it(self):
         assert one(sc.evaluate([self.check(expected=-99.99)], self.tables))["explanation"]["kind"] == "none"
 
