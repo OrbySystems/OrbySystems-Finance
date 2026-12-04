@@ -77,7 +77,7 @@ Every transaction of brokerage, retirement and similar accounts.
 | `quantity` | no | Shares or units: never negative on a buy, a sale or income. For shares moving with no cash (`transfer_in`, `transfer_out`, `internal_transfer`), negative when they left. |
 | `price` | no | Price per share or unit. |
 | `fees` | no | Commissions and fees on the transaction, as a positive number. |
-| `account_type` | yes | One of `Brokerage`, `Traditional IRA`, `Roth IRA`, `Rollover IRA`, `SEP IRA`, `SIMPLE IRA`, `Inherited IRA`, `401(k)`, `Roth 401(k)`, `403(b)`, `457(b)`, `HSA`, `529`, `Trust`. |
+| `account_type` | yes | One of `Brokerage`, `Traditional IRA`, `Roth IRA`, `Rollover IRA`, `SEP IRA`, `SIMPLE IRA`, `Inherited IRA`, `401(k)`, `Roth 401(k)`, `403(b)`, `457(b)`, `HSA`, `529`, `Annuity`, `Trust`. |
 | `institution` | yes | The broker or plan provider, e.g. `Fidelity`. |
 | `account_last4` | yes | The account number's last four digits. |
 | `account_name` | no | Your own name for the account. |

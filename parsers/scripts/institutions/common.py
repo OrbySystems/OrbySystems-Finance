@@ -104,12 +104,16 @@ ACCOUNT_TYPE_PATTERNS = [
     (re.compile(r"\bSEP[\s-]*IRA\b|\bSEP\b", re.I), "SEP IRA"),
     (re.compile(r"\bSIMPLE[\s-]*IRA\b", re.I), "SIMPLE IRA"),
     (re.compile(r"\b401\s*\(?\s*K\s*\)?", re.I), "401(k)"),
-    (re.compile(r"\b403\s*\(?\s*B\s*\)?", re.I), "403(b)"),
+    # A tax-sheltered annuity is a 403(b), before the annuity pattern.
+    (re.compile(r"\b403\s*\(?\s*B\s*\)?|\bTAX[\s-]*SHELTERED\s+ANNUIT(?:Y|IES)\b|\bTSA\b", re.I), "403(b)"),
     (re.compile(r"\b457\s*\(?\s*B?\s*\)?", re.I), "457(b)"),
     (re.compile(r"\bHSA\b|\bHEALTH\s+SAVINGS\b", re.I), "HSA"),
     (re.compile(r"\b529\b|\bCOLLEGE\s+SAVINGS\b", re.I), "529"),
     # The bare IRA, only after every qualified form has had its turn.
     (re.compile(r"\bIRA\b", re.I), "IRA"),
+    # An annuity after the IRAs (one inside an IRA is the IRA) and before
+    # the trust: a trust's annuity is still an annuity.
+    (re.compile(r"\bANNUIT(?:Y|IES)\b", re.I), "Annuity"),
     # Liabilities before the cash patterns - a credit card line often
     # also says "Account".
     (re.compile(r"\bCREDIT\s*CARD\b|\bVISA\b|\bMASTERCARD\b|\bAMERICAN\s+EXPRESS\b", re.I), "Credit Card"),

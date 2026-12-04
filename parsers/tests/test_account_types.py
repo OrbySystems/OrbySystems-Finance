@@ -28,3 +28,17 @@ def test_bank_of_america_advantage_accounts_are_checking(name):
 @pytest.mark.parametrize("name", ["Advantage Savings", "Bank of America Advantage Savings"])
 def test_bank_of_america_advantage_savings_stays_savings(name):
     assert common.classify_account_type(name, name) == "Savings"
+
+
+# An annuity is its own kind of account, tax-deferred on the Go side
+# (account_type.go), whoever owns it: a trust's annuity is still an
+# annuity. An annuity bought inside an IRA is the IRA.
+@pytest.mark.parametrize("name,want", [
+    ("Annuity", "Annuity"), ("RiverSource Variable Annuity", "Annuity"),
+    ("Fixed Annuity - Example Family Trust", "Annuity"), ("Variable Annuities", "Annuity"),
+    ("IRA Variable Annuity", "IRA"), ("Roth IRA Annuity", "Roth IRA"),
+    # A tax-sheltered annuity is a 403(b).
+    ("Tax-Sheltered Annuity", "403(b)"), ("TSA Account", "403(b)"),
+])
+def test_annuities(name, want):
+    assert common.classify_account_type(name) == want
