@@ -40,11 +40,18 @@ balance printed at the top, and the available balance beside it, were one
 figure on the statement this was built from, and not the last row's
 balance, so no check ties them to the rows.
 
-Built from a scrambled sample of a real statement (README_addparser.md).
+Built from scrambled samples of real statements (README_addparser.md).
 The scrambler faked the Vietnamese words, so the parser reads the layout:
 dates, figures, the "Ref#" header and punctuation. detect() is anchored on
-those and on the bank's own name, which the statement prints in the
-descriptions of transfers through VPBank.
+those, and on either of two things that say the statement is VPBank's:
+
+  - the bank's own name. The statement's logo is an image, so its text has
+    the name only where a transfer through VPBank is described, and a month
+    may have none on the first pages, the ones detect() is shown;
+  - the column header's own shape, which holds whatever its words are. It
+    starts with one word twice (the date's column and the value date's),
+    and two words in a row before "Ref#" are printed again after it (the
+    kind of transaction and the transaction's amount).
 """
 
 import re
@@ -53,8 +60,8 @@ from datetime import datetime
 import parser_common
 from institutions import common
 
-SUPPORT_TIER = parser_common.SUPPORT_TIER_PROVISIONAL
-PARSER_REVISION = 1
+SUPPORT_TIER = parser_common.SUPPORT_TIER_VERIFIED
+PARSER_REVISION = 3
 
 INSTITUTION = "VPBank"
 
@@ -107,17 +114,37 @@ def _is_header(s: str) -> bool:
     return bool(_HEADER_RE.search(s)) and not _DATED_RE.match(s)
 
 
+def _is_own_header(s: str) -> bool:
+    """The column header in VPBank's own shape, whatever its words: it
+    starts with one word twice, and two words in a row before Ref# are
+    printed again after it."""
+    if not _is_header(s):
+        return False
+    words = s.casefold().split()
+    if "ref#" not in words:
+        return False
+    at = words.index("ref#")
+    before, after = words[:at], words[at + 1:]
+    if len(before) < 2 or before[0] != before[1]:
+        return False
+    pairs = set(zip(before, before[1:]))
+    return any(pair in pairs for pair in zip(after, after[1:]))
+
+
 def detect(head_text: str) -> tuple[bool, str]:
     lines = _lines(head_text)
+    named = bool(re.search(r"vpbank", head_text, re.I))
     missing = [name for name, found in (
-        ("VPBank", re.search(r"vpbank", head_text, re.I)),
+        ("VPBank, or its column header's shape (one word twice, then two words before Ref# printed again after it)",
+         named or any(_is_own_header(s) for s in lines)),
         ("the Ref# column header", any(_is_header(s) for s in lines)),
         ("a period DD/MM/YYYY - DD/MM/YYYY", _PERIOD_RE.search(head_text)),
         ("a row: two dates, a signed amount, the balance", any(_ROW_RE.match(s) for s in lines)),
     ) if not found]
     if missing:
         return False, "VPBank statement marker(s) not found: " + ", ".join(missing)
-    return True, "matched VPBank account statement (VPBank, Ref# column, rows with two dates, signed amount and balance)"
+    whose = "VPBank" if named else "the column header's own shape"
+    return True, f"matched VPBank account statement ({whose}, Ref# column, rows with two dates, signed amount and balance)"
 
 
 def _iso(raw: str) -> str:

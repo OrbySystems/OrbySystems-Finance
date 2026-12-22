@@ -1,6 +1,6 @@
 """VPBank account statement (vpbank_banking_pdf).
 
-The demo statement is generated from invented data by
+The demo statements are generated from invented data by
 tests/generators/gen-vpbank-banking-pdf-sample.py. The page texts in the
 unit tests below are invented too: their shapes follow the statement's
 layout, their names and figures come from no statement.
@@ -14,6 +14,7 @@ import statement_checks
 from institutions import vpbank_banking_pdf as vpbank
 
 DEMO = "vpbank-banking-pdf-synthetic-sample.pdf"
+UNNAMED = "vpbank-banking-pdf-unnamed-synthetic-sample.pdf"
 HEADER = "Ngay Ngay hieu luc Loai giao dich Mo ta Ref# So tien giao dich So du"
 FOOTER = "Sao ke tai khoan dien tu"
 
@@ -22,7 +23,7 @@ def test_demo_statement(run_statement):
     stmt = run_statement(DEMO)
     assert stmt.institution == "VPBank"
     assert stmt.statement_date == "2026-10-31"
-    assert stmt.raw["parser"] == {"id": "vpbank_banking_pdf", "tier": "provisional", "bundled": True}
+    assert stmt.raw["parser"] == {"id": "vpbank_banking_pdf", "tier": "verified", "bundled": True}
 
     rows = stmt.transactions
     assert len(rows) == 13
@@ -45,6 +46,22 @@ def test_demo_statement(run_statement):
     # The account's own number, wherever a description repeats it, down to its last four digits.
     assert rows[-1]["description"] == "Lai nhap goc Tra lai tai khoan *****7654 FT26304000000113\\BNK"
     assert not any("210987654" in r["description"] for r in rows)
+
+
+def test_a_statement_that_never_names_the_bank(run_statement, dump_pages):
+    # The logo is an image and no description names VPBank: the column
+    # header's shape says whose statement it is.
+    assert not any("vpbank" in page.lower() for page in dump_pages(UNNAMED))
+    stmt = run_statement(UNNAMED)
+    assert stmt.institution == "VPBank"
+    assert stmt.statement_date == "2026-04-30"
+    rows = stmt.transactions
+    assert len(rows) == 10
+    assert {(r["account"], r["currency_code"]) for r in rows} == {("2097", "VND")}
+    assert [(r["kind"], r["ok"]) for r in stmt.raw["checkResults"]] == [("running", True)]
+    # The oldest rows are on page 4, past the pages detect() is shown.
+    assert (rows[0]["date"], rows[0]["amount"], rows[0]["balance"]) == ("2026-04-01", 3000000.00, 15400000.00)
+    assert (rows[-1]["date"], rows[-1]["balance"]) == ("2026-04-30", 14049480.00)
 
 
 def _page(rows: list[str], code: str = "VND", sign: str = "₫", footer: str = FOOTER) -> str:
@@ -136,9 +153,29 @@ def test_the_account_and_its_number_in_descriptions():
     assert out["statementDate"] == "2026-03-31"
 
 
+OTHER_HEADER = "Date Value date Type Description Ref# Amount Balance"
+
+
 def test_detect():
     assert vpbank.detect(_page(_rows()))[0]
-    # The bank's own name is needed: the layout alone is not VPBank's.
-    assert not vpbank.detect(_page(_rows()).replace("VPBank", "Bank"))[0]
     assert not vpbank.detect("ICICI BANK LTD.\nDATE MODE** PARTICULARS DEPOSITS WITHDRAWALS BALANCE\n"
                              "07-08-2026 B/F 1,000.00")[0]
+    # With VPBank named, the Ref# header may be worded any way.
+    assert vpbank.detect(_page(_rows()).replace(HEADER, OTHER_HEADER))[0]
+
+
+def test_detect_needs_no_bank_name_on_the_pages_it_is_shown():
+    # The statement's logo is an image. Its text names VPBank only where a
+    # transfer's description does, and a month may have none on the first
+    # pages, the ones detect() is shown. The column header's own shape says
+    # whose statement it is then.
+    unnamed = _page(_rows()).replace("VPBank", "Bank")
+    assert "vpbank" not in unnamed.lower()
+    assert vpbank.detect(unnamed)[0]
+    # The shape, whatever the words: a scrambled sample has them faked.
+    assert vpbank.detect(unnamed.replace(HEADER, "Kolo Kolo rimu tas Vane dipo sulu Hem bora Ref# Qi pamu dipo sulu Qi ze"))[0]
+    # Without the name, a Ref# header of another shape over the same rows is not VPBank's.
+    assert not vpbank.detect(unnamed.replace(HEADER, OTHER_HEADER))[0]
+    # Nor one that only starts alike, or only repeats a column's words.
+    assert not vpbank.detect(unnamed.replace(HEADER, "Ngay Ngay hieu luc Loai Mo ta Ref# So tien So du"))[0]
+    assert not vpbank.detect(unnamed.replace(HEADER, "Ngay hieu luc Loai giao dich Mo ta Ref# So tien giao dich So du"))[0]

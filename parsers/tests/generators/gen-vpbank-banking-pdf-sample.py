@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Generates tests/fixtures/vpbank-banking-pdf-synthetic-sample.pdf, the demo
-statement behind tests/test_vpbank_banking_pdf.py.
+"""Generates the demo statements behind tests/test_vpbank_banking_pdf.py:
+tests/fixtures/vpbank-banking-pdf-synthetic-sample.pdf and
+tests/fixtures/vpbank-banking-pdf-unnamed-synthetic-sample.pdf.
 
 Every name, number and figure here is invented, so the fixture can live in
 git, and so are its Vietnamese labels, written without their accents: the
@@ -26,6 +27,11 @@ real VPBank account statement's, as a scrambled sample of one showed it
     own number;
   - VPBank's name only in the descriptions, as on the real statement, whose
     logo is an image.
+The second statement is another month of another account, four pages long,
+whose descriptions never name VPBank: its text says whose statement it is
+only by the column header's shape, and its oldest rows are on a page past
+the ones detect() is shown.
+
 The dong's sign is drawn as the glyph named "dong", which Helvetica has no
 picture for: a viewer shows nothing there, and pdfplumber reads it as "₫",
 as it reads a real statement's.
@@ -35,8 +41,9 @@ import os
 from decimal import Decimal as D
 
 PAGE_W, PAGE_H, FONT, LEAD = 595, 842, 7, 11
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures",
-                   "vpbank-banking-pdf-synthetic-sample.pdf")
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures")
+OUT = os.path.join(FIXTURES, "vpbank-banking-pdf-synthetic-sample.pdf")
+UNNAMED_OUT = os.path.join(FIXTURES, "vpbank-banking-pdf-unnamed-synthetic-sample.pdf")
 
 ACCOUNT = "210987654"
 OPENING = D("5000000.00")
@@ -63,6 +70,25 @@ ROWS = [
 # Printed newest first; the first page holds this many rows, and the last
 # of them runs on past the page break.
 ON_PAGE_1 = 6
+
+# The statement that never names the bank, oldest first as ROWS.
+UNNAMED_ACCOUNT = "308642097"
+UNNAMED_OPENING = D("12400000.00")
+UNNAMED_CURRENT = D("13900000.00")
+UNNAMED_ROWS = [
+    ("01/04/2026", "01/04/2026", ["Transfer Nhan tien tu", "PHAM QUOC HUY"], "FT26091000000201", D("3000000.00")),
+    ("03/04/2026", "03/04/2026", ["Transfer Tien hoc phi"], "FT26093000000202", D("-2750000.00")),
+    ("04/04/2026", "06/04/2026", ["Transfer Mua ve xe"], "FT26094000000203", D("-420000.00")),
+    ("09/04/2026", "09/04/2026", ["ATM Rut tien mat ATM 0456 LE LOI DA NANG"], "FT26099000000204\\DNG", D("-1000000.00")),
+    ("12/04/2026", "12/04/2026", ["Transfer Tien nuoc thang 3"], "FT26102000000205", D("-98000.00")),
+    ("15/04/2026", "15/04/2026", ["Transfer Nhan luong thang 3", "CONG TY MAU AN BINH"], "FT26105000000206\\HCM", D("11800000.00")),
+    ("18/04/2026", "20/04/2026", ["Transfer Gui tiet kiem ky han"], "FT26108000000207", D("-8000000.00")),
+    ("22/04/2026", "22/04/2026", ["Transfer Sieu thi cuoi tuan"], "FT26112000000208", D("-635000.00")),
+    ("26/04/2026", "27/04/2026", ["Transfer Thanh toan internet"], "FT26116000000209", D("-250000.00")),
+    ("30/04/2026", "01/05/2026", [f"Lai nhap goc Tra lai tai khoan {UNNAMED_ACCOUNT}"], "FT26120000000210\\BNK", D("2480.00")),
+]
+# Rows on each page, newest first: the oldest two are on page 4.
+UNNAMED_PER_PAGE = (3, 3, 2, 2)
 
 
 def money(x: D) -> str:
@@ -119,10 +145,10 @@ def footer(page: int, pages: int) -> str:
     return f"Sao ke tai khoan dien tu - Trang {page}/{pages}"
 
 
-def printed_rows():
+def printed_rows(rows=ROWS, opening=OPENING):
     """Each row's lines, newest first, with the balance after it."""
-    balance, out = OPENING, []
-    for day, value_day, text, ref, amount in ROWS:
+    balance, out = opening, []
+    for day, value_day, text, ref, amount in rows:
         balance += amount
         sign = "+" if amount > 0 else "-"
         first = f"{day} {value_day} {text[0]} {ref} {sign}{DONG}{money(amount)} {DONG}{money(balance)}"
@@ -151,11 +177,38 @@ def build_pages():
     return [page1 + [footer(1, 2)], page2 + [footer(2, 2)]]
 
 
+def build_unnamed_pages():
+    rows, _ = printed_rows(UNNAMED_ROWS, UNNAMED_OPENING)
+    pages, at = [], 0
+    for n, count in enumerate(UNNAMED_PER_PAGE, 1):
+        lines = [HEADER]
+        if n == 1:
+            lines = [
+                "SAO KE TAI KHOAN",
+                "Ky sao ke: 01/04/2026 - 30/04/2026",
+                f"So tai khoan: {UNNAMED_ACCOUNT} Ho va ten khach hang: VO MINH KHOA",
+                "Loai tai khoan: Example Payment Account Ma khach hang: 5550456",
+                f"So du: {money(UNNAMED_CURRENT)} VND Trang thai: Hoat dong",
+                f"So tien co the su dung: {money(UNNAMED_CURRENT)} {DONG} VND",
+                HEADER,
+            ]
+        for row in rows[at:at + count]:
+            lines += row
+        at += count
+        pages.append(lines + [footer(n, len(UNNAMED_PER_PAGE))])
+    assert at == len(rows)
+    return pages
+
+
 def main():
     build_pdf(build_pages(), OUT)
     _, closing = printed_rows()
     print(f"wrote {OUT}")
     print(f"  {len(ROWS)} rows, opening {OPENING}, closing {closing}")
+    build_pdf(build_unnamed_pages(), UNNAMED_OUT)
+    _, closing = printed_rows(UNNAMED_ROWS, UNNAMED_OPENING)
+    print(f"wrote {UNNAMED_OUT}")
+    print(f"  {len(UNNAMED_ROWS)} rows, opening {UNNAMED_OPENING}, closing {closing}")
 
 
 if __name__ == "__main__":
